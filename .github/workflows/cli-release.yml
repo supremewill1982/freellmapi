@@ -46,6 +46,7 @@ permissions:
 
 jobs:
   publish:
+    if: github.repository == 'tashfeenahmed/freellmapi'
     name: Publish to npm
     runs-on: ubuntu-24.04
     steps:
