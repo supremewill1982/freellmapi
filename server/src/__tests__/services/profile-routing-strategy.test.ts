@@ -86,13 +86,16 @@ describe('per-chain routing strategy', () => {
     const unapprovedId = addModel('unapproved-paid-or-unknown', 1);
     const approvedId = addModel('operator-verified-free', 900);
     getDb().prepare('UPDATE models SET free_routing_approved = 1 WHERE id = ?').run(approvedId);
-    const chain = resolveRoutingChain('auto:fast').chain;
-    const route = (preferredModelDbId?: number) => routeRequest(
+    const fastChain = resolveRoutingChain('auto:fast').chain;
+    const reliableChain = resolveRoutingChain('auto:reliable').chain;
+    const route = (chain: typeof fastChain, strategy: 'fastest' | 'reliable', preferredModelDbId?: number) => routeRequest(
       1000, undefined, preferredModelDbId, false, false, undefined,
-      chain, false, undefined, 0, undefined, 'fastest',
+      chain, false, undefined, 0, undefined, strategy,
     );
-    expect(route().modelDbId).toBe(approvedId);
-    expect(route(unapprovedId).modelDbId).toBe(approvedId);
+    expect(route(fastChain, 'fastest').modelDbId).toBe(approvedId);
+    expect(route(fastChain, 'fastest', unapprovedId).modelDbId).toBe(approvedId);
+    expect(route(reliableChain, 'reliable').modelDbId).toBe(approvedId);
+    expect(route(reliableChain, 'reliable', unapprovedId).modelDbId).toBe(approvedId);
   });
 
   it('stores and clears a preset through the profiles API', async () => {
