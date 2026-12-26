@@ -177,10 +177,13 @@ describe('custom model endpoint identity migration', () => {
         (db.prepare('SELECT MAX(id) AS m FROM models').get() as { m: number }).m,
       );
 
-      // Exercise the rebuild itself, with no other migration able to nudge the
-      // counter back up.
+      // Exercise the rebuild itself in migration LIFO order. The later
+      // free-routing migration owns its column, so remove and restore it around
+      // this older migration's table rebuild.
+      freeRoutingApprovalDown(db);
       endpointIdentityDown(db);
       endpointIdentityUp(db);
+      freeRoutingApprovalUp(db);
 
       expect((db.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'models'")
         .get() as { seq: number }).seq).toBe(seqBefore);
