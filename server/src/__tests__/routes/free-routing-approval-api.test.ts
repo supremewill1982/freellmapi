@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import type { Express } from 'express';
 import { createApp } from '../../app.js';
 import { getDb, initDb } from '../../db/index.js';
@@ -42,11 +42,6 @@ describe('PATCH /api/models/:id/free-routing', () => {
       ) VALUES ('groq', 'free-routing-api-test', 'Free routing API test', 9999, 9999, 'Small', 1)
     `).run();
     modelId = Number(inserted.lastInsertRowid);
-  });
-
-  afterAll(() => {
-    // The in-memory database is owned by this test process; no persistent state
-    // or provider credentials are changed by these endpoint tests.
   });
 
   it('requires dashboard authentication', async () => {
