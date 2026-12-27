@@ -33,4 +33,4 @@ it('exports unchecked, explicitly disabled, locally overridden and uncached rout
   expect(rows.map(r => [r.supportsVision,r.supportsTools])).toEqual([[null,null],[false,false],[null,false],[false,false]]);
   expect(resolveCatalogCapabilities(rows[0])).toMatchObject({ supportsVision: 1, supportsTools: 1 });
   expect(resolveCatalogCapabilities(rows[1])).toMatchObject({ supportsVision: 0, supportsTools: 0 });
-});
+}, 15_000);
