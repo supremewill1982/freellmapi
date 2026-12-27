@@ -923,8 +923,16 @@ async function queuedImage(platform:'aihorde'|'xkiro',model:string,key:string|nu
   if(!allowed.includes(model)||p.n!=null&&p.n!==1||p.size!=null&&p.size!==size)throw new MediaError(platform+' requires one '+size+' image on a supported route',400);
   if(horde&&p.image&&p.image.length>1)throw new MediaError('AI Horde img2img accepts one source image',400);
   if(!horde&&!key)throw new MediaError('xKiro key required',401);
-  if(!cpuCanRunSharp())throw new MediaError('Image decoder unavailable',502);
-  const sharp=(await import('sharp')).default,base=horde?'https://aihorde.net/api/v2/generate/':'https://api.xkiro.com/v1/images/generations';
+  // AI Horde can return a valid inline image without local transcoding.
+  // Keep text-to-image generation usable when sharp's optional native binary
+  // is unavailable (notably Android/Termux); img2img still needs a decoder.
+  let sharp: typeof import('sharp').default | null = null;
+  if (cpuCanRunSharp()) {
+    try { sharp = (await import('sharp')).default; }
+    catch { /* Optional native image decoder: use validated provider bytes. */ }
+  }
+  if (!horde && !sharp) throw new MediaError('Image decoder unavailable',502);
+  const base=horde?'https://aihorde.net/api/v2/generate/':'https://api.xkiro.com/v1/images/generations';
   const hordeKey=key?.trim();
   const headers:Record<string,string>=horde?{apikey:hordeKey&&hordeKey!=='no-key'?hordeKey:'0000000000','Client-Agent':'FreeLLMAPI:1:freellmapi.co'}:{Authorization:'Bearer '+key};
   // Anonymous workers may quote a wait of 10–15 minutes. Only an explicit
@@ -940,6 +948,7 @@ async function queuedImage(platform:'aihorde'|'xkiro',model:string,key:string|nu
   const source=horde?p.inputImages?.[0]:undefined;
   let sourceB64:string|undefined;
   if(source){
+    if (!sharp) throw new MediaError('AI Horde image editing requires the optional image decoder',502);
     // The Horde contract names a base64-encoded webp; transcode whatever the
     // caller sent (PNG/JPEG/WEBP) so workers always get the declared format.
     let webp:Buffer;
@@ -970,9 +979,21 @@ async function queuedImage(platform:'aihorde'|'xkiro',model:string,key:string|nu
       try{for(;;){const {done,value}=await reader.read();if(done)break;n+=value.length;if(n>16*1024*1024)throw new MediaError('Image exceeds size limit',502);chunks.push(Buffer.from(value));}}finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
       bytes=Buffer.concat(chunks);
     }
-    const normalized=await sharp(bytes,{limitInputPixels:16*1024*1024,failOn:'warning'}).png().toBuffer();
-    if(normalized.length>16*1024*1024)throw new MediaError('Image exceeds size limit',502);
-    return [{b64_json:normalized.toString('base64')}];
+    if (!bytes.length || bytes.length > 16*1024*1024 || !sniffImageMime(bytes)) {
+      throw new MediaError('Image provider returned an invalid or oversized image',502);
+    }
+    // Normalize when available; otherwise retain the bounded, magic-byte
+    // validated image. Do not make native sharp a requirement for Horde T2I.
+    if (sharp) {
+      try {
+        const normalized=await sharp(bytes,{limitInputPixels:16*1024*1024,failOn:'warning'}).png().toBuffer();
+        if(normalized.length>16*1024*1024)throw new Error('Image exceeds size limit');
+        return [{b64_json:normalized.toString('base64')}];
+      } catch {
+        throw new MediaError('Image provider returned invalid image data',502);
+      }
+    }
+    return [{b64_json:bytes.toString('base64')}];
   }} catch(error) {
     // Cancel only this request's validated Horde job; never leave an abandoned
     // queue entry consuming volunteer capacity after timeout/disconnect.
