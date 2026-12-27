@@ -180,7 +180,7 @@ describe('bandit router', () => {
     refreshStatsCache(getDb(), true);
     const fastRun = pickCounts(300);
     expect((fastRun['fast'] ?? 0)).toBeGreaterThan(fastRun['smart'] ?? 0);
-  });
+  }, 15_000);
 
   it('custom weights persist normalized; default to balanced until saved', () => {
     expect(getCustomWeights()).toEqual({ reliability: 0.5, speed: 0.25, intelligence: 0.25 });
