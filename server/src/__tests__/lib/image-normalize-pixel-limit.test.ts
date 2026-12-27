@@ -9,10 +9,17 @@ import type { ChatMessage } from '@freellmapi/shared/types.js';
 //
 // Own file: sharp is wrapped to record what each sharp(...) call was given.
 const { calls } = vi.hoisted(() => ({ calls: [] as unknown[] }));
-vi.mock('sharp', async (importOriginal) => {
-  const real = (await importOriginal<typeof import('sharp')>()).default as unknown as (...a: unknown[]) => unknown;
-  return { default: (...args: unknown[]) => { calls.push(args[1]); return real(...args); } };
-});
+vi.mock('sharp', () => ({
+  // This test verifies that the pixel limit is passed before decoding. Keep
+  // the mock native-free so it also runs where sharp's optional libvips
+  // binary cannot be loaded (including Android/Termux).
+  default: (...args: unknown[]) => {
+    calls.push(args[1]);
+    return {
+      metadata: async () => { throw new Error('Input image exceeds pixel limit'); },
+    };
+  },
+}));
 
 const { normalizeMessageImages } = await import('../../lib/image-normalize.js');
 
@@ -64,8 +71,13 @@ describe('inbound image normalization pixel limit', () => {
     // Every sharp(...) call carried the default limit (64 Mi pixels)...
     expect(calls.length).toBeGreaterThan(0);
     for (const options of calls) expect(options).toMatchObject({ limitInputPixels: 64 * 1024 * 1024 });
-    // ...and with that limit sharp refuses this image from its header.
-    const real = (await vi.importActual<typeof import('sharp')>('sharp')).default;
-    await expect(real(png, { limitInputPixels: 64 * 1024 * 1024 }).stats()).rejects.toThrow(/pixel limit/i);
+    // The mock above simulates sharp rejecting from its header without
+    // loading a platform-specific native binary. On hosts where the optional
+    // binary is available, also verify the real decoder's behavior.
+    const nativeSharp = await vi.importActual<typeof import('sharp')>('sharp').catch(() => null);
+    if (nativeSharp) {
+      await expect(nativeSharp.default(png, { limitInputPixels: 64 * 1024 * 1024 }).stats())
+        .rejects.toThrow(/pixel limit/i);
+    }
   });
 });
