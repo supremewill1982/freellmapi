@@ -10,8 +10,14 @@ import type { ChatMessage } from '@freellmapi/shared/types.js';
 // Own file: sharp is wrapped to record what each sharp(...) call was given.
 const { calls } = vi.hoisted(() => ({ calls: [] as unknown[] }));
 vi.mock('sharp', async (importOriginal) => {
-  const real = (await importOriginal<typeof import('sharp')>()).default as unknown as (...a: unknown[]) => unknown;
-  return { default: (...args: unknown[]) => { calls.push(args[1]); return real(...args); } };
+  try {
+    const real = (await importOriginal<typeof import('sharp')>()).default as unknown as (...a: unknown[]) => unknown;
+    return { default: (...args: unknown[]) => { calls.push(args[1]); return real(...args); } };
+  } catch {
+    // Keep the module importable on platforms without Sharp's native binary;
+    // the test below is skipped there, before the stub can be called.
+    return { default: () => { throw new Error('Sharp native module is unavailable'); } };
+  }
 });
 
 const sharpAvailable = await vi.importActual<typeof import('sharp')>('sharp')
