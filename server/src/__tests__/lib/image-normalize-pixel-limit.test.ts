@@ -14,6 +14,9 @@ vi.mock('sharp', async (importOriginal) => {
   return { default: (...args: unknown[]) => { calls.push(args[1]); return real(...args); } };
 });
 
+const sharpAvailable = await vi.importActual<typeof import('sharp')>('sharp')
+  .then(() => true, () => false);
+
 const { normalizeMessageImages } = await import('../../lib/image-normalize.js');
 
 function crc32(bytes: Buffer): number {
@@ -51,7 +54,7 @@ function hugeBlankPng(width: number, height: number): Buffer {
 }
 
 describe('inbound image normalization pixel limit', () => {
-  it('does not decode a small PNG that declares 81 megapixels', async () => {
+  it.skipIf(!sharpAvailable)('does not decode a small PNG that declares 81 megapixels', async () => {
     const png = hugeBlankPng(9000, 9000);
     expect(png.length).toBeLessThan(64 * 1024);
     const url = `data:image/png;base64,${png.toString('base64')}`;
