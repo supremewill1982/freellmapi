@@ -313,8 +313,8 @@ describe('MCP server (/mcp, stateless Streamable HTTP)', () => {
       { jsonrpc: '1.0', id: 1, method: 'ping' },
       { jsonrpc: '2.0', id: 1, method: '' },
       { jsonrpc: '2.0', id: {}, method: 'ping' },
-      { jsonrpc: '2.0', id: 1, method: 'ping', params: [] },
       { jsonrpc: '2.0', id: 1, method: 'ping', params: null },
+      { jsonrpc: '2.0', id: 1, method: 'ping', params: 'invalid' },
     ];
     for (const request of invalidRequests) {
       const { status, body } = await rpc(request);
