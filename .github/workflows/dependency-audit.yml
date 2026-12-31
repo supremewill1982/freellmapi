@@ -1,0 +1,146 @@
+name: Dependency security audit
+# Safe remediation is committed only after a zero-advisory audit and clean npm ci.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'package.json'
+      - 'package-lock.json'
+      - '**/package.json'
+      - '**/package-lock.json'
+      - '.github/workflows/dependency-audit.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependency-audit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Install exact lockfile
+        run: npm ci
+      - name: Capture full npm advisory report
+        shell: bash
+        run: |
+          npm audit --json > npm-audit.json || AUDIT_EXIT=$?
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const report = JSON.parse(fs.readFileSync('npm-audit.json', 'utf8'));
+          const counts = report.metadata?.vulnerabilities ?? {};
+          console.log('=== NPM AUDIT COUNTS ===');
+          console.log(JSON.stringify(counts, null, 2));
+          console.log('=== DIRECT / TRANSITIVE ADVISORIES ===');
+          for (const [name, item] of Object.entries(report.vulnerabilities ?? {})) {
+            console.log(JSON.stringify({
+              name, severity: item.severity, isDirect: item.isDirect,
+              range: item.range, installed: item.nodes,
+              fixAvailable: item.fixAvailable,
+              via: (item.via ?? []).map(v => typeof v === 'string' ? v : ({
+                title: v.title, url: v.url, range: v.range,
+                cwe: v.cwe, cvss: v.cvss?.score
+              }))
+            }));
+          }
+          NODE
+          if (( ${AUDIT_EXIT:-0} != 0 )); then
+            echo "::error::npm audit found vulnerable dependencies; see the archived JSON report."
+            exit "$AUDIT_EXIT"
+          fi
+      - name: Preserve complete machine-readable report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v6.0.0
+        with:
+          name: npm-audit-report
+          path: npm-audit.json
+          if-no-files-found: warn
+          retention-days: 14
+
+
+  remediation-preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Apply non-breaking advisory fixes to lockfile only
+        env:
+          npm_config_force: 'false'
+          npm_config_ignore_scripts: 'true'
+        run: |
+          npm audit fix --package-lock-only --ignore-scripts --no-fund --no-progress || true
+          npm audit --json > npm-audit-after.json || true
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const report = JSON.parse(fs.readFileSync('npm-audit-after.json', 'utf8'));
+          console.log('=== REMEDIATION PREVIEW COUNTS ===');
+          console.log(JSON.stringify(report.metadata?.vulnerabilities ?? {}, null, 2));
+          for (const [name, item] of Object.entries(report.vulnerabilities ?? {})) {
+            console.log(JSON.stringify({name, severity: item.severity, direct: item.isDirect, range: item.range, fixAvailable: item.fixAvailable}));
+          }
+          NODE
+      - name: Upload proposed lockfile and post-fix audit
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v6.0.0
+        with:
+          name: dependency-remediation-preview
+          path: |
+            package-lock.json
+            npm-audit-after.json
+          if-no-files-found: error
+          retention-days: 14
+
+
+  publish-safe-remediation:
+    needs: remediation-preview
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'audit/dependency-security-report-20261231'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.ref }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Apply compatible lockfile updates and verify
+        env:
+          npm_config_force: 'false'
+          npm_config_ignore_scripts: 'true'
+        run: |
+          npm audit fix --package-lock-only --ignore-scripts --no-fund --no-progress
+          npm audit --audit-level=low
+          git diff --exit-code -- package.json
+          npm ci --ignore-scripts --no-audit --no-fund
+      - name: Commit lockfile remediation
+        run: |
+          if git diff --quiet -- package-lock.json; then
+            echo "No lockfile changes to publish."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json
+          git commit -m "fix(security): remediate vulnerable npm dependencies"
+          git push origin "HEAD:refs/heads/audit/dependency-security-report-20261231"
