@@ -204,6 +204,63 @@ async function defaultResolve(hostname: string): Promise<string[]> {
   return records.map(r => r.address);
 }
 
+type ProviderLookupCallback = (
+  err: NodeJS.ErrnoException | null,
+  address: string | Array<{ address: string; family: number }>,
+  family?: number,
+) => void;
+
+/**
+ * Socket-level DNS policy for custom-provider connections.
+ *
+ * Unlike a preflight-only check, this lookup classifies and returns the exact
+ * addresses used by the socket in the same callback. The HTTP client therefore
+ * cannot perform a second, attacker-controlled DNS resolution after validation.
+ * The original URL hostname remains untouched for Host, TLS SNI and certificate
+ * verification.
+ */
+export function providerSafeLookup(
+  hostname: string,
+  options: { all?: boolean; family?: number } | ProviderLookupCallback,
+  callbackArg?: ProviderLookupCallback,
+): void {
+  const callback = (typeof options === 'function' ? options : callbackArg) as ProviderLookupCallback;
+  const opts = typeof options === 'function' ? {} : options;
+  const normalized = hostname.replace(/^\\[|\\]$/g, '').replace(/\\.$/, '').toLowerCase();
+
+  void (async () => {
+    let addresses: Array<{ address: string; family: number }>;
+    if (net.isIP(normalized)) {
+      addresses = [{ address: normalized, family: net.isIP(normalized) }];
+    } else if (normalized === 'localhost' || normalized.endsWith('.localhost')) {
+      addresses = [{ address: '127.0.0.1', family: 4 }, { address: '::1', family: 6 }];
+    } else {
+      addresses = await dns.promises.lookup(normalized, { all: true, verbatim: true });
+    }
+
+    if (addresses.length === 0) throw new Error('hostname resolved to no addresses');
+    const blockPrivate = blockPrivateEnabled();
+    for (const item of addresses) {
+      const cls = classifyIp(item.address);
+      if (cls === 'metadata' || cls === 'link-local' ||
+          (blockPrivate && (cls === 'loopback' || cls === 'private'))) {
+        throw new Error('custom provider DNS target is in a blocked address range');
+      }
+    }
+
+    const selected = opts.family ? addresses.filter(a => a.family === opts.family) : addresses;
+    if (selected.length === 0) throw new Error('hostname has no address for the requested IP family');
+    if (opts.all) callback(null, selected);
+    else callback(null, selected[0]!.address, selected[0]!.family);
+  })().catch(() => {
+    const error: NodeJS.ErrnoException = Object.assign(
+      new Error('custom provider DNS resolution was blocked'),
+      { code: 'EACCES', errno: -13, syscall: 'getaddrinfo', hostname },
+    );
+    callback(error, opts.all ? [] : '', undefined);
+  });
+}
+
 function blockPrivateEnabled(): boolean {
   return /^(1|true|yes)$/i.test(process.env.FREEAPI_BLOCK_PRIVATE_PROVIDER_URLS ?? '');
 }
