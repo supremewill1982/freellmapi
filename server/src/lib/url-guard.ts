@@ -226,7 +226,7 @@ export function providerSafeLookup(
 ): void {
   const callback = (typeof options === 'function' ? options : callbackArg) as ProviderLookupCallback;
   const opts = typeof options === 'function' ? {} : options;
-  const normalized = hostname.replace(/^\\[|\\]$/g, '').replace(/\\.$/, '').toLowerCase();
+  const normalized = hostname.replace(/^\[|\]$/g, '').replace(/\.$/, '').toLowerCase();
 
   void (async () => {
     let addresses: Array<{ address: string; family: number }>;
