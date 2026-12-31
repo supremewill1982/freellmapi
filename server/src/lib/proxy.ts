@@ -899,13 +899,9 @@ export async function proxyFetch(
       // A proxy or Fetch Relay resolves the destination outside this process,
       // so this process cannot pin the checked DNS answer to the socket. Do not
       // silently trade SSRF protection for proxy convenience.
-      if (perKeyProxyStore.getStore() || _proxyUrl || readEnv('PROXY_URL') || readEnv('ALL_PROXY') || readEnv('HTTPS_PROXY') || readEnv('HTTP_PROXY')) {
-        // Local/LAN destinations are already bypassed by default. A remaining
-        // custom destination must use the guarded direct socket path.
-        if (!shouldBypassProxy(url, platform)) {
-          throw new Error('Custom provider requests cannot use an outbound proxy: destination DNS must be pinned locally');
-        }
-      }
+      // Custom-provider hostnames use customProviderFetch below regardless
+      // of the configured global/per-key proxy. That transport pins the
+      // validated DNS answer locally; the proxy cannot safely resolve it.
       // Redirects are never followed for custom providers: fetch()'s default
       // 'follow' would re-request the Location target WITHOUT re-running the
       // guard above, so a public base_url answering 302 → an internal or
