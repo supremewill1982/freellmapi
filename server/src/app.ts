@@ -246,9 +246,13 @@ export function createApp(config?: Config) {
   });
 
   app.use(
-    ['/v1', '/v1beta', '/mcp', '/api/chat', '/api/generate', '/api/embed', '/api/embeddings'],
+    ['/v1', '/v1beta', '/api/chat', '/api/generate', '/api/embed', '/api/embeddings'],
     express.json({ limit: cfg.requestBodyLimitBytes }),
   );
+  // MCP prompts have their own schema ceilings (400k prompt + 50k system).
+  // Keep its envelope limit independent from the much larger vision proxy
+  // body ceiling so an authenticated MCP client cannot reserve that memory.
+  app.use('/mcp', express.json({ limit: '1mb' }));
   // Playground saves can carry new screenshots inline next to the transcript;
   // the router moves them into their own table (routes/conversations.ts). Their
   // larger body limit is parsed only after requireAuth (see the mount below),
