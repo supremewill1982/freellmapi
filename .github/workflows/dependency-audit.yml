@@ -54,7 +54,7 @@ jobs:
           NODE
       - name: Preserve complete machine-readable report
         if: always()
-        uses: actions/upload-artifact@ea8b4c34b0c7e6e0c8f7e2c4e5c8d8d6f4b0a3d4 # v6.0.0
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v6.0.0
         with:
           name: npm-audit-report
           path: npm-audit.json
