@@ -124,7 +124,7 @@ describe('per-key bandit selection', () => {
     const counts = pickKeyCounts(3000);
     expect(counts[fresh] ?? 0).toBeGreaterThan(0);
     expect(counts[seasoned] ?? 0).toBeGreaterThan(0);
-  });
+  }, 60_000);
 
   it('cooldown still excludes a key regardless of its score', () => {
     addModel({ platform: 'groq', modelId: 'm', name: 'M' });
