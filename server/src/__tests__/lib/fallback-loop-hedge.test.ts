@@ -85,16 +85,17 @@ describe('fallback loop time-budget hedging', () => {
   it('aborts the stalled in-flight attempt when the budget expires, rendering timedOut exhaustion', async () => {
     const state = newFallbackState();
     const hedgeAbort = new AbortController();
-    // First two attempts fail quickly and retryably. A 1s budget leaves
-    // ample scheduling headroom on slow mobile runtimes before the third
-    // attempt starts; that third attempt then hangs and is aborted mid-flight.
+    // The first two retryable failures deliberately consume about 400ms of
+    // the 1s budget. The third attempt therefore inherits less than the 75%
+    // provider-benching threshold, even on slower mobile runtimes; it hangs
+    // and is aborted mid-flight without being misclassified as provider health.
     const dispatch = vi.fn()
       .mockImplementationOnce(async () => {
-        await new Promise(r => setTimeout(r, 30));
+        await new Promise(r => setTimeout(r, 200));
         throw Object.assign(new Error('fake API error 429: rate limit'), { status: 429 });
       })
       .mockImplementationOnce(async () => {
-        await new Promise(r => setTimeout(r, 30));
+        await new Promise(r => setTimeout(r, 200));
         throw Object.assign(new Error('fake API error 429: rate limit'), { status: 429 });
       })
       .mockImplementation(stalledDispatch(hedgeAbort));
