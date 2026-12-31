@@ -37,6 +37,7 @@ describe('MCP server (/mcp, stateless Streamable HTTP)', () => {
     app = createApp();
     // MCP is opt-in since #925 — these tests exercise the tool surface itself.
     setSetting('enable_mcp', '1');
+    setSetting('enable_mcp_mutations', '0');
   });
 
   it('rejects requests without the unified key', async () => {
@@ -186,6 +187,12 @@ describe('MCP server (/mcp, stateless Streamable HTTP)', () => {
       params: { name: 'set_routing_strategy', arguments: { strategy: 'fastest' } },
     });
     expect(denied.body.error.code).toBe(-32003);
+
+    const deniedClear = await rpc({
+      jsonrpc: '2.0', id: 404, method: 'tools/call',
+      params: { name: 'clear_cache', arguments: {} },
+    });
+    expect(deniedClear.body.error.code).toBe(-32003);
 
     setSetting('enable_mcp_mutations', '1');
     const enabled = await rpc({ jsonrpc: '2.0', id: 403, method: 'tools/list' });
