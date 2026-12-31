@@ -53,6 +53,10 @@ jobs:
             }));
           }
           NODE
+          if (( ${AUDIT_EXIT:-0} != 0 )); then
+            echo "::error::npm audit found vulnerable dependencies; see the archived JSON report."
+            exit "$AUDIT_EXIT"
+          fi
       - name: Preserve complete machine-readable report
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v6.0.0
