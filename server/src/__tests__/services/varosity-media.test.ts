@@ -16,6 +16,8 @@ const audioUrl = 'https://nkluppgbrrxbfkaktnks.supabase.co/storage/v1/object/pub
 const videoUrl = 'https://v3b.fal.media/files/test/video.mp4';
 const id = '11111111-1111-4111-8111-111111111111';
 const json = (body: unknown, status = 200, headers = {}) => new Response(JSON.stringify(body), { status, headers });
+// Preserve binary fixtures: Buffer is coerced to UTF-8 text by this runtime's Response constructor.
+const binaryResponse = (bytes: Uint8Array, init?: ResponseInit) => new Response(new Uint8Array(bytes), init);
 const wav = Buffer.alloc(64); wav.write('RIFF'); wav.write('WAVE', 8);
 const mp3 = Buffer.concat([Buffer.from('ID3'), Buffer.alloc(64)]);
 const mp4 = Buffer.alloc(64); mp4.write('ftyp', 4);
@@ -69,7 +71,7 @@ describe('Varosity credential management', () => {
 describe('Varosity images', () => {
   it.each(['flux-3-klein', 'flux-2-pro', 'qwen-image-3.0', 'gpt-image-2.5-flare'])('routes %s and normalizes JPEG to PNG', async model => {
     seed(model, 'image');
-    const fetch = vi.spyOn(global, 'fetch').mockResolvedValueOnce(json({ ok: true, model, imageUrl, billing_mode: 'platform' })).mockResolvedValueOnce(new Response(jpeg));
+    const fetch = vi.spyOn(global, 'fetch').mockResolvedValueOnce(json({ ok: true, model, imageUrl, billing_mode: 'platform' })).mockResolvedValueOnce(binaryResponse(jpeg));
     const result = await runImageGeneration(model, { prompt: 'red circle' });
     expect(await sharp(Buffer.from(result.images[0].b64_json!, 'base64')).metadata()).toMatchObject({ format: 'png', width: 16 });
     expect(fetch.mock.calls[0][0]).toBe(`${base}/v1/images`);
@@ -95,7 +97,7 @@ describe('Varosity images', () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
   it.each([Buffer.from('<html>error</html>'), Buffer.from([255, 216, 255, 0])])('rejects non-image or corrupt bytes', async bytes => {
-    seed('flux-3-klein', 'image'); vi.spyOn(global, 'fetch').mockResolvedValueOnce(json({ ok: true, model: 'flux-3-klein', imageUrl })).mockResolvedValueOnce(new Response(bytes));
+    seed('flux-3-klein', 'image'); vi.spyOn(global, 'fetch').mockResolvedValueOnce(json({ ok: true, model: 'flux-3-klein', imageUrl })).mockResolvedValueOnce(binaryResponse(bytes));
     await expect(runImageGeneration('flux-3-klein', { prompt: 'circle' })).rejects.toMatchObject({ status: 502 });
   });
   it.each([true, false])('bounds output downloads with content-length=%s', async withLength => {
