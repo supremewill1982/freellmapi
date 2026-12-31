@@ -98,6 +98,19 @@ describe('per-chain routing strategy', () => {
     expect(route(reliableChain, 'reliable', unapprovedId).modelDbId).toBe(approvedId);
   });
 
+  it('fails closed for AutoFast and AutoReliable when no model is explicitly approved', () => {
+    addKey();
+    addModel('unapproved-paid-or-unknown', 1);
+
+    for (const strategy of ['fastest', 'reliable'] as const) {
+      const chain = resolveRoutingChain(strategy === 'fastest' ? 'auto:fast' : 'auto:reliable').chain;
+      expect(() => routeRequest(
+        1000, undefined, undefined, false, false, undefined,
+        chain, false, undefined, 0, undefined, strategy,
+      )).toThrow();
+    }
+  });
+
   it('stores and clears a preset through the profiles API', async () => {
     const chain = (await request('POST', '/api/profiles', { name: 'ingest', empty: true })).body;
 
