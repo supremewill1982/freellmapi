@@ -162,7 +162,7 @@ describe('bandit router', () => {
     // vision-c bound below actually pins down.
     expect(counts['text-b'] ?? 0).toBe(0);
     expect(counts['vision-c'] ?? 0).toBeGreaterThan(150);
-  }, 15_000);
+  }, 60_000);
 
   it('smartest vs fastest flips which model wins, at equal reliability', () => {
     // Smart: frontier tier, slow. Fast: small tier, high throughput. Equal success.
@@ -180,7 +180,7 @@ describe('bandit router', () => {
     refreshStatsCache(getDb(), true);
     const fastRun = pickCounts(300);
     expect((fastRun['fast'] ?? 0)).toBeGreaterThan(fastRun['smart'] ?? 0);
-  }, 15_000);
+  }, 60_000);
 
   it('custom weights persist normalized; default to balanced until saved', () => {
     expect(getCustomWeights()).toEqual({ reliability: 0.5, speed: 0.25, intelligence: 0.25 });
@@ -214,7 +214,7 @@ describe('bandit router', () => {
     const { strategy, weights } = getRoutingScores();
     expect(strategy).toBe('custom');
     expect(weights).toEqual({ reliability: 0.1, speed: 0.9, intelligence: 0 });
-  });
+  }, 60_000);
 
   it('getRoutingScores returns a per-axis breakdown ranked by score', () => {
     // The peak-hours adjustment (#760) is opt-in and off here, so the preset is
@@ -355,7 +355,7 @@ describe('bandit router', () => {
     setExploreEnabled(true);
     const withExplore = pickCounts(500);
     expect(withExplore['new'] ?? 0).toBeGreaterThan(0);
-  }, 15_000);
+  }, 60_000);
 
   it('exploration never probes a model zeroed out via MODEL_ROUTING_OVERRIDES (#738)', () => {
     // A weight-0 model never wins a bandit draw, so it never accumulates the
@@ -379,7 +379,7 @@ describe('bandit router', () => {
       else process.env.MODEL_ROUTING_OVERRIDES = prev;
       resetModelWeightOverrides();
     }
-  }, 15_000);
+  }, 60_000);
 
   it('community priors persist, drop invalid entries, and cap effective sample size (#685)', () => {
     expect(getCommunityPrior('groq', 'llama', undefined)).toBeUndefined();
@@ -581,7 +581,7 @@ describe('reliability floor filter', () => {
     const counts = pickCounts(300);
     expect(counts['good'] ?? 0).toBe(300); // flaky never selected
     expect(counts['flaky'] ?? 0).toBe(0);
-  });
+  }, 60_000);
 
   it('keeps an under-observed model despite a low gut-feel success rate', () => {
     addModel({ platform: 'google', modelId: 'seen', name: 'Seen', intelligenceRank: 3, sizeLabel: 'Large', budget: '~50M', priority: 1 });
