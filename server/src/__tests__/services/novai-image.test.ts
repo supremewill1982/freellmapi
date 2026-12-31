@@ -6,7 +6,6 @@ import { runImageGeneration, listMediaModels } from '../../services/media.js';
 import { applyCatalog } from '../../services/catalog-sync.js';
 import * as guard from '../../lib/url-guard.js';
 import * as imageLibrary from '../../lib/image-normalize.js';
-import { applyProxyEnabled, getProxyEnabled } from '../../lib/proxy.js';
 
 const model = 'cogview-3-flash';
 const url = 'https://maas-watermark-prod-new.cn-wlcb.ufileos.com/image.png?Signature=test';
@@ -20,18 +19,14 @@ beforeAll(async () => {
   jpeg = await sharp(options).jpeg().toBuffer();
   png = await sharp(options).png().toBuffer();
 });
-let previousProxyEnabled = true;
 beforeEach(() => {
-  // Keep fetch mocks deterministic on hosts that export HTTPS_PROXY/ALL_PROXY.
-  previousProxyEnabled = getProxyEnabled();
-  applyProxyEnabled(false);
   process.env.ENCRYPTION_KEY = '0'.repeat(64); initDb(':memory:');
   const enc = encrypt('test-novai-key');
   getDb().prepare("INSERT INTO api_keys (platform,label,encrypted_key,iv,auth_tag,status,enabled) VALUES ('novai','test',?,?,?,'healthy',1)").run(enc.encrypted, enc.iv, enc.authTag);
   getDb().prepare("INSERT INTO media_models (platform,model_id,display_name,modality,priority,enabled,quota_label) VALUES ('novai',?,'CogView','image',1,1,'shared daily free allowance')").run(model);
   vi.spyOn(guard, 'assessProviderUrl').mockResolvedValue({ allowed: true });
 });
-afterEach(() => { applyProxyEnabled(previousProxyEnabled); vi.restoreAllMocks(); getDb().close(); });
+afterEach(() => { vi.restoreAllMocks(); getDb().close(); });
 
 describe('NovAI image adapter', () => {
   it.each(['jpeg', 'png'])('validates %s and returns PNG base64 without forwarding credentials', async format => {
