@@ -1,4 +1,5 @@
 name: Dependency security audit
+# Safe remediation is committed only after a zero-advisory audit and clean npm ci.
 
 on:
   workflow_dispatch:
