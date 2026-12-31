@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { classifyIp, assessProviderUrl, assertProviderUrlAllowed, isLoopbackOrPrivateUrl, isLoopbackOrPrivateHostname } from '../../lib/url-guard.js';
+import { classifyIp, assessProviderUrl, assertProviderUrlAllowed, isLoopbackOrPrivateUrl, isLoopbackOrPrivateHostname, providerSafeLookup } from '../../lib/url-guard.js';
 
 // SSRF guard for user-supplied custom-provider base URLs (#440). Metadata and
 // link-local targets must never be reachable; loopback/private stay allowed by
@@ -65,6 +65,35 @@ describe('classifyIp', () => {
     expect(classifyIp('::a9fe:a9fe')).toBe('metadata'); // deprecated v4-compatible form
     expect(classifyIp('192.0.0.192')).toBe('metadata'); // Oracle Cloud legacy IMDS
     expect(classifyIp('fd00:0ec2:0:0:0:0:0:0254')).toBe('metadata'); // AWS IMDS, uncompressed
+  });
+});
+
+describe('providerSafeLookup (socket-level DNS pinning)', () => {
+  it('rejects metadata and link-local literals in the socket lookup itself', async () => {
+    for (const hostname of ['169.254.169.254', '100.100.100.200', 'fe80::1', 'fd00:ec2::254']) {
+      const result = await new Promise<{ code?: string }>((resolve) => {
+        providerSafeLookup(hostname, {}, (error) => resolve(error ?? {}));
+      });
+      expect(result.code, hostname).toBe('EACCES');
+    }
+  });
+
+  it('preserves localhost and LAN inference endpoints by default', async () => {
+    const local = await new Promise<{ address: string; family: number }[]>((resolve, reject) => {
+      providerSafeLookup('ollama.localhost', { all: true }, (error, addresses) => {
+        if (error) reject(error);
+        else resolve(addresses as { address: string; family: number }[]);
+      });
+    });
+    expect(local.map((item) => item.address)).toEqual(['127.0.0.1', '::1']);
+  });
+
+  it('blocks private DNS answers when the operator enables the private-address policy', async () => {
+    process.env.FREEAPI_BLOCK_PRIVATE_PROVIDER_URLS = 'true';
+    const result = await new Promise<{ code?: string }>((resolve) => {
+      providerSafeLookup('127.0.0.1', {}, (error) => resolve(error ?? {}));
+    });
+    expect(result.code).toBe('EACCES');
   });
 });
 
