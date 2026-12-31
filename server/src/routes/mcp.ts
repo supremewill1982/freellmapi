@@ -689,7 +689,7 @@ mcpRouter.post('/', async (req: Request, res: Response) => {
   const validId = body && typeof body === 'object' && !Array.isArray(body)
     && (!Object.hasOwn(body, 'id') || body.id === null || typeof body.id === 'string' || typeof body.id === 'number');
   const validParams = body && typeof body === 'object' && !Array.isArray(body)
-    && (!Object.hasOwn(body, 'params') || (body.params !== null && typeof body.params === 'object' && !Array.isArray(body.params)));
+    && (!Object.hasOwn(body, 'params') || (body.params !== null && typeof body.params === 'object'));
   if (
     !body || typeof body !== 'object' || Array.isArray(body)
     || body.jsonrpc !== '2.0'
