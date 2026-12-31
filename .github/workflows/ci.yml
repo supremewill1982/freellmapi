@@ -45,6 +45,39 @@ jobs:
 
       # server + cli only; the client has its own backlog of ESLint violations
       # and is brought in under a separate change.
+
+      - name: Capture dependency advisory report
+        if: matrix.node-version == '24'
+        shell: bash
+        run: |
+          npm audit --json > npm-audit.json || true
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const report = JSON.parse(fs.readFileSync('npm-audit.json', 'utf8'));
+          console.log('=== NPM AUDIT COUNTS ===');
+          console.log(JSON.stringify(report.metadata?.vulnerabilities ?? {}, null, 2));
+          for (const [name, item] of Object.entries(report.vulnerabilities ?? {})) {
+            console.log(JSON.stringify({
+              name, severity: item.severity, isDirect: item.isDirect,
+              range: item.range, installed: item.nodes,
+              fixAvailable: item.fixAvailable,
+              via: (item.via ?? []).map(v => typeof v === 'string' ? v : ({
+                title: v.title, url: v.url, range: v.range,
+                cwe: v.cwe, cvss: v.cvss?.score
+              }))
+            }));
+          }
+          NODE
+        continue-on-error: true
+      - name: Upload npm audit report
+        if: always() && matrix.node-version == '24'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v6.0.0
+        with:
+          name: npm-audit-report
+          path: npm-audit.json
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Lint
         run: npm run lint
 
