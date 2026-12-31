@@ -427,6 +427,14 @@ interface McpTool {
 
 const READ_ONLY_LOCAL = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
 
+// Mutating MCP capabilities are opt-in. Possession of the shared inference
+// key alone must not silently grant remote routing changes or cache deletion.
+const MUTATING_TOOLS = new Set(['set_routing_strategy', 'clear_cache']);
+
+function isMcpMutationEnabled(): boolean {
+  return getSetting('enable_mcp_mutations') === '1';
+}
+
 const TOOLS: Record<string, McpTool> = {
   ask_freellmapi: {
     title: 'Ask FreeLLMAPI',
@@ -603,7 +611,7 @@ async function dispatchRpc(msg: JsonRpcRequest, id: number | string | null, req:
       return rpcResult(id, {});
     case 'tools/list':
       return rpcResult(id, {
-        tools: Object.entries(TOOLS).map(([name, t]) => ({
+        tools: Object.entries(TOOLS).filter(([name]) => !MUTATING_TOOLS.has(name) || isMcpMutationEnabled()).map(([name, t]) => ({
           name,
           title: t.title,
           description: t.description,
@@ -619,6 +627,9 @@ async function dispatchRpc(msg: JsonRpcRequest, id: number | string | null, req:
       // the try as a confusing tool-level error instead of -32602.
       const tool = typeof name === 'string' && Object.hasOwn(TOOLS, name) ? TOOLS[name] : undefined;
       if (!tool) return rpcError(id, -32602, `Unknown tool: ${name}`);
+      if (MUTATING_TOOLS.has(name) && !isMcpMutationEnabled()) {
+        return rpcError(id, -32003, 'MCP mutation tools are disabled by the server operator');
+      }
       try {
         const args = (msg.params?.arguments as Record<string, unknown>) ?? {};
         return rpcResult(id, toolJson(await tool.run(args, req, res)));
