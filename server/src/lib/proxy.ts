@@ -912,7 +912,7 @@ export async function proxyFetch(
       init = { ...init, redirect: 'manual' };
     }
 
-    const customHostname = platform === 'custom' ? new URL(url).hostname.replace(/^\\[|\\]$/g, '') : '';
+    const customHostname = platform === 'custom' ? new URL(url).hostname.replace(/^\[|\]$/g, '') : '';
     // IP literals cannot be DNS-rebound. Preserve the configured transport
     // (including local Ollama/LM Studio and SOCKS routing) for those targets;
     // only DNS names require the dedicated socket-level pinned dispatcher.
