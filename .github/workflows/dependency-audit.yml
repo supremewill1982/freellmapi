@@ -99,3 +99,43 @@ jobs:
             npm-audit-after.json
           if-no-files-found: error
           retention-days: 14
+
+
+  publish-safe-remediation:
+    needs: remediation-preview
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'audit/dependency-security-report-20261231'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.ref }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Apply compatible lockfile updates and verify
+        env:
+          npm_config_force: 'false'
+          npm_config_ignore_scripts: 'true'
+        run: |
+          npm audit fix --package-lock-only --ignore-scripts --no-fund --no-progress
+          npm audit --audit-level=low
+          git diff --exit-code -- package.json
+          npm ci --ignore-scripts --no-audit --no-fund
+      - name: Commit lockfile remediation
+        run: |
+          if git diff --quiet -- package-lock.json; then
+            echo "No lockfile changes to publish."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json
+          git commit -m "fix(security): remediate vulnerable npm dependencies"
+          git push origin "HEAD:refs/heads/audit/dependency-security-report-20261231"
