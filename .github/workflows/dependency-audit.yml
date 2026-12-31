@@ -1,0 +1,62 @@
+name: Dependency security audit
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'package.json'
+      - 'package-lock.json'
+      - '**/package.json'
+      - '**/package-lock.json'
+      - '.github/workflows/dependency-audit.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependency-audit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Install exact lockfile
+        run: npm ci
+      - name: Capture full npm advisory report
+        shell: bash
+        run: |
+          npm audit --json > npm-audit.json || AUDIT_EXIT=$?
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const report = JSON.parse(fs.readFileSync('npm-audit.json', 'utf8'));
+          const counts = report.metadata?.vulnerabilities ?? {};
+          console.log('=== NPM AUDIT COUNTS ===');
+          console.log(JSON.stringify(counts, null, 2));
+          console.log('=== DIRECT / TRANSITIVE ADVISORIES ===');
+          for (const [name, item] of Object.entries(report.vulnerabilities ?? {})) {
+            console.log(JSON.stringify({
+              name, severity: item.severity, isDirect: item.isDirect,
+              range: item.range, installed: item.nodes,
+              fixAvailable: item.fixAvailable,
+              via: (item.via ?? []).map(v => typeof v === 'string' ? v : ({
+                title: v.title, url: v.url, range: v.range,
+                cwe: v.cwe, cvss: v.cvss?.score
+              }))
+            }));
+          }
+          NODE
+      - name: Preserve complete machine-readable report
+        if: always()
+        uses: actions/upload-artifact@ea8b4c34b0c7e6e0c8f7e2c4e5c8d8d6f4b0a3d4 # v6.0.0
+        with:
+          name: npm-audit-report
+          path: npm-audit.json
+          if-no-files-found: warn
+          retention-days: 14
