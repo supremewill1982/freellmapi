@@ -307,6 +307,28 @@ describe('MCP server (/mcp, stateless Streamable HTTP)', () => {
     expect(junk.status).toBe(400);
   });
 
+  it('rejects malformed JSON-RPC envelopes before dispatch', async () => {
+    const invalidRequests = [
+      { id: 1, method: 'ping' },
+      { jsonrpc: '1.0', id: 1, method: 'ping' },
+      { jsonrpc: '2.0', id: 1, method: '' },
+      { jsonrpc: '2.0', id: {}, method: 'ping' },
+      { jsonrpc: '2.0', id: 1, method: 'ping', params: [] },
+      { jsonrpc: '2.0', id: 1, method: 'ping', params: null },
+    ];
+    for (const request of invalidRequests) {
+      const { status, body } = await rpc(request);
+      expect(status).toBe(400);
+      expect(body.error.code).toBe(-32600);
+    }
+  });
+
+  it('accepts valid JSON-RPC notifications without an id', async () => {
+    const { status, body } = await rpc({ jsonrpc: '2.0', method: 'ping', params: {} });
+    expect(status).toBe(202);
+    expect(body).toBeNull();
+  });
+
   it('GET /mcp is 405 (stateless: no server-initiated stream)', async () => {
     const server = app.listen(0, '127.0.0.1');
     if (!server.listening) await new Promise<void>(resolve => server.once('listening', () => resolve()));
