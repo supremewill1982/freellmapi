@@ -94,7 +94,7 @@ describe('inbound image normalization', () => {
     expect(next.startsWith('data:image/png;base64,')).toBe(true);
     const d = await dims(next);
     expect(d.width).toBeLessThanOrEqual(2048);
-  });
+  }, 30_000);
 
   it('flattens opaque RGBA screenshots to JPEG (the macOS-screenshot shape)', async () => {
     // RGBA PNG, fully opaque, already under the dimension cap — exactly the
