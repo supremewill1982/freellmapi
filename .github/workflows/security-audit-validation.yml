@@ -26,10 +26,7 @@ jobs:
       - name: Run npm audit and write machine-readable report
         shell: bash
         run: |
-          set +e
-          npm audit --json > npm-audit.json
-          audit_exit=$?
-          set -e
+          npm audit --json > npm-audit.json || true
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
           const report = JSON.parse(fs.readFileSync('npm-audit.json', 'utf8'));
@@ -39,12 +36,10 @@ jobs:
             const via = (item.via ?? []).map(v => typeof v === 'string' ? v : v.title).join('; ');
             console.log([item.severity, name, item.isDirect ? 'direct' : 'transitive', item.range, 'fix=' + JSON.stringify(item.fixAvailable), via].join(' | '));
           }
-          console.log('npm audit raw exit code:', process.env.AUDIT_EXIT ?? 'captured');
           NODE
-          echo "audit_exit=$audit_exit" >> "$GITHUB_OUTPUT"
       - name: Upload full audit report
         if: always()
-        uses: actions/upload-artifact@ea8d7f9a9a4c5a8e8e2a9b1a3c9b0f7f4c2a8d1 # v4
+        uses: actions/upload-artifact@v4
         with:
           name: npm-audit-report
           path: npm-audit.json
