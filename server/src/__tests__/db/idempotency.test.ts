@@ -1,4 +1,7 @@
 import { describe, it, expect } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { initDb } from '../../db/index.js';
 
 /**
@@ -9,7 +12,8 @@ describe('Migration idempotency', () => {
   it('initDb on a fresh in-memory DB then re-run produces identical row counts', () => {
     process.env.ENCRYPTION_KEY = '0'.repeat(64);
     // Use a single shared file so both inits hit the same DB.
-    const tmpPath = `/tmp/freeapi-idempotency-${Date.now()}.db`;
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'freeapi-idempotency-'));
+    const tmpPath = path.join(tempDir, 'idempotency.db');
 
     const db1 = initDb(tmpPath);
     const before = {
@@ -39,6 +43,7 @@ describe('Migration idempotency', () => {
       `).get() as { c: number }).c,
     };
     db2.close();
+    fs.rmSync(tempDir, { recursive: true, force: true });
 
     expect(after).toEqual(before);
     expect(after.orphanFallbacks).toBe(0);

@@ -1,4 +1,6 @@
 import fs from 'fs';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { initDb, getDb } from '../../db/index.js';
 import {
@@ -232,7 +234,10 @@ describe('Rate Limiter', () => {
   describe('persistent state', () => {
     it('preserves per-key usage and cooldowns after the limiter module reloads', async () => {
       process.env.ENCRYPTION_KEY = '0'.repeat(64);
-      const dbPath = `/tmp/freeapi-ratelimit-${Date.now()}-${Math.random()}.db`;
+      // Android/Termux may not provide /tmp. Use Node's writable temp
+      // directory and create a private per-test directory for SQLite.
+      const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'freeapi-ratelimit-'));
+      const dbPath = path.join(tempDir, 'ratelimit.db');
       const keyId = 4242;
       let db: { close: () => void } | undefined;
 
@@ -263,6 +268,7 @@ describe('Rate Limiter', () => {
       } finally {
         db?.close();
         removeDbFile(dbPath);
+        fs.rmSync(tempDir, { recursive: true, force: true });
       }
     });
   });

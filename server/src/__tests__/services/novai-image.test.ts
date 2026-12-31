@@ -10,6 +10,9 @@ import * as imageLibrary from '../../lib/image-normalize.js';
 const model = 'cogview-3-flash';
 const url = 'https://maas-watermark-prod-new.cn-wlcb.ufileos.com/image.png?Signature=test';
 const json = (body: unknown, status = 200, headers = {}) => new Response(JSON.stringify(body), { status, headers });
+// Node's Fetch BodyInit treats Buffer as a string on this runtime. Copy binary
+// fixtures into a plain Uint8Array so image signatures survive Response creation.
+const binaryResponse = (bytes: Uint8Array, init?: ResponseInit) => new Response(new Uint8Array(bytes), init);
 let jpeg: Buffer, png: Buffer;
 beforeAll(async () => {
   const options = { create: { width: 16, height: 8, channels: 3 as const, background: '#ff0000' } };
@@ -28,7 +31,7 @@ afterEach(() => { vi.restoreAllMocks(); getDb().close(); });
 describe('NovAI image adapter', () => {
   it.each(['jpeg', 'png'])('validates %s and returns PNG base64 without forwarding credentials', async format => {
     const fetch = vi.spyOn(global, 'fetch').mockResolvedValueOnce(json({ data: [{ url }] }))
-      .mockResolvedValueOnce(new Response(format === 'jpeg' ? jpeg : png, { headers: { 'Content-Type': 'image/png' } }));
+      .mockResolvedValueOnce(binaryResponse(format === 'jpeg' ? jpeg : png, { headers: { 'Content-Type': 'image/png' } }));
     const result = await runImageGeneration(model, { prompt: 'A red circle' });
     const output = Buffer.from(result.images[0].b64_json!, 'base64');
     expect(await sharp(output).metadata()).toMatchObject({ format: 'png', width: 16, height: 8 });
@@ -56,12 +59,12 @@ describe('NovAI image adapter', () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
   it.each([Buffer.from('<html>error</html>'), Buffer.from([255, 216, 255, 0])])('rejects non-image and corrupt image bodies', async bytes => {
-    vi.spyOn(global, 'fetch').mockResolvedValueOnce(json({ data: [{ url }] })).mockResolvedValueOnce(new Response(bytes));
+    vi.spyOn(global, 'fetch').mockResolvedValueOnce(json({ data: [{ url }] })).mockResolvedValueOnce(binaryResponse(bytes));
     await expect(runImageGeneration(model, { prompt: 'circle' })).rejects.toMatchObject({ status: 502 });
   });
   it('rejects oversized downloads before reading the body', async () => {
     vi.spyOn(global, 'fetch').mockResolvedValueOnce(json({ data: [{ url }] }))
-      .mockResolvedValueOnce(new Response(png, { headers: { 'Content-Length': String(17 * 1024 * 1024) } }));
+      .mockResolvedValueOnce(binaryResponse(png, { headers: { 'Content-Length': String(17 * 1024 * 1024) } }));
     await expect(runImageGeneration(model, { prompt: 'circle' })).rejects.toMatchObject({ status: 502 });
   });
   it('bounds chunked downloads without a content length', async () => {

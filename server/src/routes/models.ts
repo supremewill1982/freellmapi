@@ -279,6 +279,30 @@ modelsRouter.delete('/custom/:id', (req: Request, res: Response) => {
   res.json({ success: true });
 });
 
+// Free-tier eligibility is an explicit operator assertion, separate from paid-equivalent pricing.
+const freeRoutingApprovalSchema = z.object({ approved: z.boolean() }).strict();
+
+modelsRouter.patch('/:id/free-routing', (req: Request, res: Response) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    res.status(400).json({ error: { message: 'Invalid id' } });
+    return;
+  }
+  const parsed = freeRoutingApprovalSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: { message: parsed.error.issues.map(e => e.message).join(', ') } });
+    return;
+  }
+  const db = getDb();
+  const result = db.prepare('UPDATE models SET free_routing_approved = ? WHERE id = ?')
+    .run(parsed.data.approved ? 1 : 0, id);
+  if (result.changes === 0) {
+    res.status(404).json({ error: { message: `Unknown model ${id}` } });
+    return;
+  }
+  res.json({ id, freeRoutingApproved: parsed.data.approved });
+});
+
 modelsRouter.patch('/:id', (req: Request, res: Response) => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id)) {
@@ -631,6 +655,7 @@ modelsRouter.get('/', (_req: Request, res: Response) => {
     enabled: m.enabled === 1,
     supportsVision: m.supports_vision === 1,
     supportsTools: m.supports_tools === 1,
+    freeRoutingApproved: m.free_routing_approved === 1,
     priority: m.priority,
     fallbackEnabled: m.fallback_enabled === 1,
     // Real provenance from models.source ('catalog' | 'user'). The dashboard's
