@@ -209,12 +209,14 @@ describe('MCP server (/mcp, stateless Streamable HTTP)', () => {
   });
 
   it('an invalid strategy is a tool-level error, not a protocol error', async () => {
+    setSetting('enable_mcp_mutations', '1');
     const { body } = await rpc({
       jsonrpc: '2.0', id: 6, method: 'tools/call',
       params: { name: 'set_routing_strategy', arguments: { strategy: 'chaotic' } },
     });
     expect(body.result.isError).toBe(true);
     expect(body.result.content[0].text).toContain('strategy must be one of');
+    setSetting('enable_mcp_mutations', '0');
   });
 
   it('usage, health, cache, and compression stats answer on an empty install', async () => {
