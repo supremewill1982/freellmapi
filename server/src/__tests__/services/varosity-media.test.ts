@@ -8,7 +8,6 @@ import { clearAllCooldowns } from '../../services/ratelimit.js';
 import { VarosityProvider } from '../../providers/varosity.js';
 import * as guard from '../../lib/url-guard.js';
 import * as imageLibrary from '../../lib/image-normalize.js';
-import { applyProxyEnabled, getProxyEnabled } from '../../lib/proxy.js';
 
 const base = 'https://varosity.ai/api';
 const imageUrl = 'https://nkluppgbrrxbfkaktnks.supabase.co/storage/v1/object/public/varosity-assets/test/generated/image.png';
@@ -23,17 +22,13 @@ const mp3 = Buffer.concat([Buffer.from('ID3'), Buffer.alloc(64)]);
 const mp4 = Buffer.alloc(64); mp4.write('ftyp', 4);
 let jpeg: Buffer;
 beforeAll(async () => { jpeg = await sharp({ create: { width: 16, height: 16, channels: 3, background: '#ff0000' } }).jpeg().toBuffer(); });
-let previousProxyEnabled = true;
 beforeEach(() => {
-  // Keep fetch mocks deterministic on hosts that export HTTPS_PROXY/ALL_PROXY.
-  previousProxyEnabled = getProxyEnabled();
-  applyProxyEnabled(false);
   process.env.ENCRYPTION_KEY = '0'.repeat(64); initDb(':memory:'); clearAllCooldowns(Number.MAX_SAFE_INTEGER);
   const enc = encrypt('test-varosity-key');
   getDb().prepare("INSERT INTO api_keys (platform,label,encrypted_key,iv,auth_tag,status,enabled) VALUES ('varosity','test',?,?,?,'healthy',1)").run(enc.encrypted, enc.iv, enc.authTag);
   vi.spyOn(guard, 'assessProviderUrl').mockResolvedValue({ allowed: true });
 });
-afterEach(() => { applyProxyEnabled(previousProxyEnabled); vi.restoreAllMocks(); vi.useRealTimers(); getDb().close(); });
+afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); getDb().close(); });
 function seed(model: string, modality: string) {
   getDb().prepare("INSERT INTO media_models (platform,model_id,display_name,modality,priority,enabled,quota_label) VALUES ('varosity',?,?,?,1,1,'shared daily credits')").run(model, model, modality);
 }
