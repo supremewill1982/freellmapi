@@ -326,7 +326,9 @@ function main(): void {
       console.log(`[dry-run] would rotate ${rowsToRotate.length} value(s):`);
       for (const r of rowsToRotate) {
         const where = r.group.kind === 'setting' ? `settings.${r.group.settingKey}` : `#${r.id}`;
-        console.log(`  ${r.group.label} ${where} -> ${r.plaintext.slice(0, 3)}*** (${r.plaintext.length} chars)`);
+        // A dry run must never print any plaintext fragment: operators often
+        // paste CLI output into tickets or CI logs.
+        console.log(`  ${r.group.label} ${where} (${r.plaintext.length} chars)`);
       }
       return;
     }
