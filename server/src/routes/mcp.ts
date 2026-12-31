@@ -686,8 +686,21 @@ mcpRouter.post('/', async (req: Request, res: Response) => {
     res.status(400).json(rpcError(null, -32600, 'Batch requests are not supported'));
     return;
   }
-  if (!body || typeof body !== 'object' || typeof body.method !== 'string') {
-    res.status(400).json(rpcError(null, -32600, 'Expected a JSON-RPC request object'));
+  const validId = body && typeof body === 'object' && !Array.isArray(body)
+    && (!Object.hasOwn(body, 'id') || body.id === null || typeof body.id === 'string' || typeof body.id === 'number');
+  const validParams = body && typeof body === 'object' && !Array.isArray(body)
+    && (!Object.hasOwn(body, 'params') || (body.params !== null && typeof body.params === 'object'));
+  if (
+    !body || typeof body !== 'object' || Array.isArray(body)
+    || body.jsonrpc !== '2.0'
+    || typeof body.method !== 'string' || body.method.length === 0
+    || !validId || !validParams
+  ) {
+    const requestId = body && typeof body === 'object' && !Array.isArray(body)
+      && (body.id === null || typeof body.id === 'string' || typeof body.id === 'number')
+      ? body.id as number | string | null
+      : null;
+    res.status(400).json(rpcError(requestId, -32600, 'Invalid JSON-RPC 2.0 request: expected jsonrpc "2.0", a non-empty method, a scalar id, and object params'));
     return;
   }
 
