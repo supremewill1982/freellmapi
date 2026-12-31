@@ -1,5 +1,6 @@
 import http from 'http';
 import https from 'https';
+import net from 'node:net';
 import { execFileSync } from 'node:child_process';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { getSetting } from '../db/index.js';
@@ -915,7 +916,11 @@ export async function proxyFetch(
       init = { ...init, redirect: 'manual' };
     }
 
-    const response = platform === 'custom'
+    const customHostname = platform === 'custom' ? new URL(url).hostname.replace(/^\\[|\\]$/g, '') : '';
+    // IP literals cannot be DNS-rebound. Preserve the configured transport
+    // (including local Ollama/LM Studio and SOCKS routing) for those targets;
+    // only DNS names require the dedicated socket-level pinned dispatcher.
+    const response = platform === 'custom' && !net.isIP(customHostname)
       ? await customProviderFetch(url, init)
       : await dispatchFetch(url, init, platform, requestType, timeoutMs);
 
