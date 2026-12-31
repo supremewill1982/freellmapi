@@ -111,6 +111,26 @@ describe('per-chain routing strategy', () => {
     }
   });
 
+  it('falls through to the next approved free model when the first candidate is unavailable', () => {
+    addKey();
+    const firstFreeId = addModel('approved-free-first', 1);
+    const secondFreeId = addModel('approved-free-fallback', 2);
+    const unapprovedId = addModel('unapproved-paid-or-unknown', 0);
+    getDb().prepare('UPDATE models SET free_routing_approved = 1 WHERE id IN (?, ?)').run(firstFreeId, secondFreeId);
+
+    const fastChain = resolveRoutingChain('auto:fast').chain;
+    const route = (skip?: Set<number>) => routeRequest(
+      1000, undefined, undefined, false, false, skip,
+      fastChain, false, undefined, 0, undefined, 'fastest',
+    );
+
+    expect(route().modelDbId).toBe(firstFreeId);
+    // Simulate the first candidate being exhausted/unavailable for this request.
+    // The router must advance to the next approved free model, never the unapproved one.
+    expect(route(new Set([firstFreeId])).modelDbId).toBe(secondFreeId);
+    expect(route(new Set([firstFreeId, secondFreeId])).modelDbId).not.toBe(unapprovedId);
+  });
+
   it('stores and clears a preset through the profiles API', async () => {
     const chain = (await request('POST', '/api/profiles', { name: 'ingest', empty: true })).body;
 
