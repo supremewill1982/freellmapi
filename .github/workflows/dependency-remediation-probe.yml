@@ -1,0 +1,37 @@
+name: Dependency remediation probe
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  remediation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: security/dependency-remediation-probe-20261231
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install baseline
+        run: npm ci
+      - name: Apply compatible audit fixes
+        run: npm audit fix
+      - name: Audit after remediation
+        run: npm audit --json > npm-audit-after.json || true
+      - name: Validate
+        run: |
+          npm test
+          npm run lint
+          npm run build
+      - name: Upload remediation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dependency-remediation-evidence
+          path: |
+            package-lock.json
+            npm-audit-after.json
+          if-no-files-found: error
+          retention-days: 14
