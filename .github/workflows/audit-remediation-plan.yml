@@ -1,0 +1,55 @@
+name: Dependency remediation dry run (validation)
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/audit-remediation-plan.yml'
+      - 'package.json'
+      - 'package-lock.json'
+
+permissions:
+  contents: read
+
+jobs:
+  remediation-plan:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Compute non-mutating remediation plan
+        shell: bash
+        run: |
+          set +e
+          npm audit fix --dry-run --json > audit-fix-plan.json 2> audit-fix-plan.stderr
+          code=$?
+          set -e
+          echo "npm audit fix --dry-run exit=$code"
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const raw=fs.readFileSync('audit-fix-plan.json','utf8');
+          try {
+            const d=JSON.parse(raw);
+            console.log('metadata:', JSON.stringify(d.metadata?.vulnerabilities ?? {}));
+            console.log('added:', d.added, 'removed:', d.removed, 'changed:', d.changed);
+            console.log('audit:', JSON.stringify(d.audit?.metadata?.vulnerabilities ?? {}));
+            console.log('top-level keys:', Object.keys(d));
+          } catch {
+            console.log(raw.slice(0,12000));
+          }
+          NODE
+      - name: Upload remediation plan
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: npm-audit-fix-dry-run
+          path: |
+            audit-fix-plan.json
+            audit-fix-plan.stderr
+          if-no-files-found: warn
+          retention-days: 14
