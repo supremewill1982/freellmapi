@@ -117,11 +117,14 @@ function redactArg(arg: unknown): unknown {
     // non-serialisable (cycles, BigInt, sockets) falls through untouched.
     try {
       const json = JSON.stringify(arg);
-      if (!json || json.length > MAX_OBJECT_REDACTION_BYTES) return arg;
+      if (!json || json.length > MAX_OBJECT_REDACTION_BYTES) return '[log object omitted: unsafe or oversized]';
       const redacted = redactSecrets(json);
       return redacted === json ? arg : JSON.parse(redacted);
     } catch {
-      return arg;
+      // Cyclic, BigInt-bearing or otherwise non-serialisable objects cannot
+      // be inspected reliably. Never pass them through unchanged: they may
+      // contain credentials in nested properties.
+      return '[log object omitted: not safely serialisable]';
     }
   }
 
@@ -170,8 +173,15 @@ export function installLogRedaction(): () => void {
         recordConsoleLine(level, redacted);
         original(...redacted);
       } catch {
-        // Never let redaction swallow a log line.
-        original(...args);
+        // Fail closed. The previous fallback wrote the original arguments and
+        // could leak the very secret that triggered a redaction failure.
+        const safeFallback = args.map((arg) =>
+          typeof arg === 'string' ? redactSecrets(arg) :
+            arg instanceof Error ? redactSecrets(arg.message) :
+              arg === null || ['number', 'boolean', 'undefined'].includes(typeof arg) ? arg :
+                '[log value omitted: redaction failed]',
+        );
+        original(...safeFallback);
       }
     };
   }

@@ -667,7 +667,7 @@ describe('local and LAN destinations bypass the proxy (#951)', () => {
     // Direct means no proxy dispatcher was injected. *.localhost names get a
     // plain undici Agent that only pins DNS to loopback (RFC 6761), driven by
     // npm-undici fetch (#2155) so the global spy does not see them.
-    if (new URL(url).hostname.replace(/\.$/, '').endsWith('.localhost')) {
+    if (['localhost', 'localhost.'].includes(new URL(url).hostname.toLowerCase()) || new URL(url).hostname.replace(/\.$/, '').endsWith('.localhost')) {
       expect(fetchSpy).not.toHaveBeenCalled();
       expect(String((fetchError as Error)?.message ?? '')).toMatch(/fetch failed|ECONNREFUSED/i);
       return 'direct';

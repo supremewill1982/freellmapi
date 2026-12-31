@@ -187,7 +187,7 @@ describe('installLogRedaction', () => {
     expect(JSON.stringify(logged)).not.toContain(secret);
   });
 
-  it('passes through values it cannot serialise', () => {
+  it('omits values it cannot serialise instead of risking a secret leak', () => {
     const seen: unknown[][] = [];
     const origLog = console.log;
     console.log = (...args: unknown[]) => { seen.push(args); };
@@ -201,7 +201,19 @@ describe('installLogRedaction', () => {
     console.log = origLog;
     restore = null;
 
-    expect(seen[0]![0]).toBe(cyclic);
+    expect(seen[0]![0]).toBe('[log object omitted: not safely serialisable]');
+  });
+
+  it('omits oversized objects rather than passing uninspected data to a log sink', () => {
+    const seen: unknown[][] = [];
+    const origLog = console.log;
+    console.log = (...args: unknown[]) => { seen.push(args); };
+    restore = installLogRedaction();
+    console.log({ payload: 'x'.repeat(130 * 1024) });
+    restore();
+    console.log = origLog;
+    restore = null;
+    expect(seen[0]![0]).toBe('[log object omitted: unsafe or oversized]');
   });
 
   it('is idempotent', () => {

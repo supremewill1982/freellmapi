@@ -222,6 +222,10 @@ export function createApp(config?: Config) {
       callback(null, !origin || allowedCorsOrigins.has(origin));
     },
   }));
+  // Apply the MCP per-IP flood/brute-force ceiling before parsing its body.
+  // Otherwise unauthenticated requests could force JSON parsing up to 1 MiB
+  // each before the limiter ever sees them.
+  app.use('/mcp', createProxyRateLimiter(cfg.proxyRateLimitRpm));
   // Two-tier JSON body limits. The LLM wire surfaces carry vision payloads —
   // base64 images inline in the body (~33% inflation; google.ts forwards
   // images up to 8MB apiece) — so a single-screenshot Codex turn can clear
@@ -246,9 +250,13 @@ export function createApp(config?: Config) {
   });
 
   app.use(
-    ['/v1', '/v1beta', '/mcp', '/api/chat', '/api/generate', '/api/embed', '/api/embeddings'],
+    ['/v1', '/v1beta', '/api/chat', '/api/generate', '/api/embed', '/api/embeddings'],
     express.json({ limit: cfg.requestBodyLimitBytes }),
   );
+  // MCP prompts have their own schema ceilings (400k prompt + 50k system).
+  // Keep its envelope limit independent from the much larger vision proxy
+  // body ceiling so an authenticated MCP client cannot reserve that memory.
+  app.use('/mcp', express.json({ limit: '1mb' }));
   // Playground saves can carry new screenshots inline next to the transcript;
   // the router moves them into their own table (routes/conversations.ts). Their
   // larger body limit is parsed only after requireAuth (see the mount below),
@@ -389,7 +397,6 @@ export function createApp(config?: Config) {
   // like /v1 — NOT behind the dashboard session gate. Same per-IP limiter as
   // /v1 (its own bucket): both surfaces guard the same unified key, so an
   // unauthenticated brute-force must not get a free throttle-less oracle here.
-  app.use('/mcp', createProxyRateLimiter(cfg.proxyRateLimitRpm));
   app.use('/mcp', mcpRouter);
 
   // Liveness / readiness probes for orchestrators (GET /livez, /readyz, #433).

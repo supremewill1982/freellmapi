@@ -1,10 +1,11 @@
 import http from 'http';
 import https from 'https';
+import net from 'node:net';
 import { execFileSync } from 'node:child_process';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { getSetting } from '../db/index.js';
 import { decrypt, encrypt } from './crypto.js';
-import { assertProviderUrlAllowed, isLoopbackOrPrivateHostname } from './url-guard.js';
+import { assertProviderUrlAllowed, isLoopbackOrPrivateHostname, providerSafeLookup } from './url-guard.js';
 import type { ProxyMode } from '@freellmapi/shared/types.js';
 
 // #590 (per-key proxy): the SAME provider may be reached through different
@@ -895,6 +896,12 @@ export async function proxyFetch(
     // metadata / link-local addresses.
     if (platform === 'custom') {
       await assertProviderUrlAllowed(url);
+      // A proxy or Fetch Relay resolves the destination outside this process,
+      // so this process cannot pin the checked DNS answer to the socket. Do not
+      // silently trade SSRF protection for proxy convenience.
+      // Custom-provider hostnames use customProviderFetch below regardless
+      // of the configured global/per-key proxy. That transport pins the
+      // validated DNS answer locally; the proxy cannot safely resolve it.
       // Redirects are never followed for custom providers: fetch()'s default
       // 'follow' would re-request the Location target WITHOUT re-running the
       // guard above, so a public base_url answering 302 → an internal or
@@ -905,7 +912,13 @@ export async function proxyFetch(
       init = { ...init, redirect: 'manual' };
     }
 
-    const response = await dispatchFetch(url, init, platform, requestType, timeoutMs);
+    const customHostname = platform === 'custom' ? new URL(url).hostname.replace(/^\[|\]$/g, '') : '';
+    // IP literals cannot be DNS-rebound. Preserve the configured transport
+    // (including local Ollama/LM Studio and SOCKS routing) for those targets;
+    // only DNS names require the dedicated socket-level pinned dispatcher.
+    const response = platform === 'custom' && !net.isIP(customHostname)
+      ? await customProviderFetch(url, init)
+      : await dispatchFetch(url, init, platform, requestType, timeoutMs);
 
     if (platform === 'custom' && REDIRECT_STATUSES.has(response.status)) {
       const location = response.headers.get('location') ?? 'an unspecified location';
@@ -1031,6 +1044,24 @@ async function getLocalhostDispatcher(): Promise<unknown> {
 /** Direct (no proxy) fetch. `*.localhost` targets connect over loopback
  * without asking the system resolver, which is what the URL guard assumed
  * when it classified them as loopback. */
+let _customProviderDispatcher: unknown;
+async function customProviderDispatcher(): Promise<unknown> {
+  if (!_customProviderDispatcher) {
+    const { Agent } = await loadUndici();
+    _customProviderDispatcher = new Agent({ connect: { lookup: providerSafeLookup as never } });
+  }
+  return _customProviderDispatcher;
+}
+
+/** Custom provider URLs are untrusted. Always use a socket-level checked DNS
+ * lookup and never delegate their destination resolution to a proxy/relay.
+ * Localhost/LAN inference stays available unless the operator enables the
+ * existing FREEAPI_BLOCK_PRIVATE_PROVIDER_URLS policy. */
+async function customProviderFetch(url: string, init: RequestInit | undefined): Promise<Response> {
+  const dispatcher = await customProviderDispatcher();
+  return fetchWithDispatcher(url, { ...init, redirect: 'manual' }, dispatcher);
+}
+
 async function directFetch(url: string, init: RequestInit | undefined): Promise<Response> {
   if (isLocalhostSubdomainUrl(url)) {
     const dispatcher = await getLocalhostDispatcher();

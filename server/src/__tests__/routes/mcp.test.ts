@@ -37,6 +37,7 @@ describe('MCP server (/mcp, stateless Streamable HTTP)', () => {
     app = createApp();
     // MCP is opt-in since #925 — these tests exercise the tool surface itself.
     setSetting('enable_mcp', '1');
+    setSetting('enable_mcp_mutations', '0');
   });
 
   it('rejects requests without the unified key', async () => {
@@ -134,7 +135,6 @@ describe('MCP server (/mcp, stateless Streamable HTTP)', () => {
     expect(names).toEqual([
       'ask_freellmapi',
       'cache_stats',
-      'clear_cache',
       'compression_stats',
       'healthcheck',
       'list_models',
@@ -142,7 +142,6 @@ describe('MCP server (/mcp, stateless Streamable HTTP)', () => {
       'provider_list',
       'quota_outlook',
       'routing_info',
-      'set_routing_strategy',
       'usage_summary',
       'web_search',
     ]);
@@ -177,7 +176,34 @@ describe('MCP server (/mcp, stateless Streamable HTTP)', () => {
     expect(model.supported_parameters).toContain('temperature');
   });
 
-  it('set_routing_strategy switches and routing_info reflects it', async () => {
+  it('hides and rejects mutating tools unless the operator explicitly enables them', async () => {
+    const listed = await rpc({ jsonrpc: '2.0', id: 401, method: 'tools/list' });
+    const names = listed.body.result.tools.map((tool: any) => tool.name);
+    expect(names).not.toContain('set_routing_strategy');
+    expect(names).not.toContain('clear_cache');
+
+    const denied = await rpc({
+      jsonrpc: '2.0', id: 402, method: 'tools/call',
+      params: { name: 'set_routing_strategy', arguments: { strategy: 'fastest' } },
+    });
+    expect(denied.body.error.code).toBe(-32003);
+
+    const deniedClear = await rpc({
+      jsonrpc: '2.0', id: 404, method: 'tools/call',
+      params: { name: 'clear_cache', arguments: {} },
+    });
+    expect(deniedClear.body.error.code).toBe(-32003);
+
+    setSetting('enable_mcp_mutations', '1');
+    const enabled = await rpc({ jsonrpc: '2.0', id: 403, method: 'tools/list' });
+    const enabledNames = enabled.body.result.tools.map((tool: any) => tool.name);
+    expect(enabledNames).toContain('set_routing_strategy');
+    expect(enabledNames).toContain('clear_cache');
+    setSetting('enable_mcp_mutations', '0');
+  });
+
+  it('set_routing_strategy switches and routing_info reflects it when explicitly enabled', async () => {
+    setSetting('enable_mcp_mutations', '1');
     const set = await rpc({
       jsonrpc: '2.0', id: 4, method: 'tools/call',
       params: { name: 'set_routing_strategy', arguments: { strategy: 'fastest' } },
@@ -186,15 +212,18 @@ describe('MCP server (/mcp, stateless Streamable HTTP)', () => {
 
     const info = await rpc({ jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'routing_info' } });
     expect(toolResultJson(info.body).strategy).toBe('fastest');
+    setSetting('enable_mcp_mutations', '0');
   });
 
   it('an invalid strategy is a tool-level error, not a protocol error', async () => {
+    setSetting('enable_mcp_mutations', '1');
     const { body } = await rpc({
       jsonrpc: '2.0', id: 6, method: 'tools/call',
       params: { name: 'set_routing_strategy', arguments: { strategy: 'chaotic' } },
     });
     expect(body.result.isError).toBe(true);
     expect(body.result.content[0].text).toContain('strategy must be one of');
+    setSetting('enable_mcp_mutations', '0');
   });
 
   it('usage, health, cache, and compression stats answer on an empty install', async () => {
