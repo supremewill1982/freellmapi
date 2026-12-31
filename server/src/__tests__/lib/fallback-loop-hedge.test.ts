@@ -85,9 +85,9 @@ describe('fallback loop time-budget hedging', () => {
   it('aborts the stalled in-flight attempt when the budget expires, rendering timedOut exhaustion', async () => {
     const state = newFallbackState();
     const hedgeAbort = new AbortController();
-    // First two attempts fail quickly and retryably (each ~30ms < the 100ms
-    // budget, so the third attempt gets to start); the third hangs and is
-    // aborted when the remaining budget (~40ms) expires mid-flight.
+    // First two attempts fail quickly and retryably. A 1s budget leaves
+    // ample scheduling headroom on slow mobile runtimes before the third
+    // attempt starts; that third attempt then hangs and is aborted mid-flight.
     const dispatch = vi.fn()
       .mockImplementationOnce(async () => {
         await new Promise(r => setTimeout(r, 30));
@@ -101,7 +101,7 @@ describe('fallback loop time-budget hedging', () => {
 
     const h = hooks(state, {
       maxRetries: 5,
-      timeBudgetMs: 100,
+      timeBudgetMs: 1_000,
       abortInFlight: () => hedgeAbort.abort(newHedgeAbortError()),
       route: () => leasedRoute().route,
       dispatch,
