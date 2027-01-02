@@ -133,11 +133,17 @@ describe('per-chain routing strategy', () => {
       }
     };
 
-    expect(route()).toBe(firstFreeId);
+    // The global fast ranking may choose either approved candidate first;
+    // assert failover relative to the actual winner, not a fixed sort order.
+    expect(fastChain.some(row => row.model_db_id === unapprovedId)).toBe(true);
+    const first = route();
+    expect([firstFreeId, secondFreeId]).toContain(first);
     // Simulate the first candidate being exhausted/unavailable for this request.
-    // The router must advance to the next approved free model, never the unapproved one.
-    expect(route(new Set([firstFreeId]))).toBe(secondFreeId);
-    expect(() => route(new Set([firstFreeId, secondFreeId]))).toThrow();
+    // The router must advance to the other approved free model, never the unapproved one.
+    const second = route(new Set([first]));
+    expect([firstFreeId, secondFreeId]).toContain(second);
+    expect(second).not.toBe(first);
+    expect(() => route(new Set([first, second]))).toThrow();
   });
 
   it('stores and clears a preset through the profiles API', async () => {
