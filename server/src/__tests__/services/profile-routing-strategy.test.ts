@@ -119,16 +119,25 @@ describe('per-chain routing strategy', () => {
     getDb().prepare('UPDATE models SET free_routing_approved = 1 WHERE id IN (?, ?)').run(firstFreeId, secondFreeId);
 
     const fastChain = resolveRoutingChain('auto:fast').chain;
-    const route = (skip?: Set<number>) => routeRequest(
-      1000, undefined, undefined, false, false, skip,
-      fastChain, false, undefined, 0, undefined, 'fastest',
-    );
+    const route = (skip?: Set<number>) => {
+      const selected = routeRequest(
+        1000, undefined, undefined, false, false, skip,
+        fastChain, false, undefined, 0, undefined, 'fastest',
+      );
+      try {
+        return selected.modelDbId;
+      } finally {
+        // routeRequest reserves an in-flight key lease; this unit test does not
+        // dispatch an upstream request, so release it before selecting again.
+        selected.release?.();
+      }
+    };
 
-    expect(route().modelDbId).toBe(firstFreeId);
+    expect(route()).toBe(firstFreeId);
     // Simulate the first candidate being exhausted/unavailable for this request.
     // The router must advance to the next approved free model, never the unapproved one.
-    expect(route(new Set([firstFreeId])).modelDbId).toBe(secondFreeId);
-    expect(route(new Set([firstFreeId, secondFreeId])).modelDbId).not.toBe(unapprovedId);
+    expect(route(new Set([firstFreeId]))).toBe(secondFreeId);
+    expect(() => route(new Set([firstFreeId, secondFreeId]))).toThrow();
   });
 
   it('stores and clears a preset through the profiles API', async () => {
