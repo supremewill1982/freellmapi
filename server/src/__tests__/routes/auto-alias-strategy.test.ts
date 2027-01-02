@@ -102,6 +102,9 @@ describe('auto:<axis> steers the request (#1628)', () => {
     addKey('groq');
     addModel('smart-model', 1);
     addModel('fast-model', 90);
+    // AutoFast is now explicitly free-only; approve both fixture models so
+    // this test isolates axis ordering rather than eligibility filtering.
+    getDb().prepare("UPDATE models SET free_routing_approved = 1 WHERE model_id IN ('smart-model', 'fast-model')").run();
     // Measured speed: fast-model produces ~13 tok/ms, smart-model 0.01 tok/ms.
     addHistory('smart-model', 30, 50, 5000);
     addHistory('fast-model', 30, 4000, 300);

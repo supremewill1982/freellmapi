@@ -81,6 +81,71 @@ describe('per-chain routing strategy', () => {
     dashToken = mintDashboardToken();
   });
 
+  it('restricts AutoFast to explicitly approved free models, including sticky pins', () => {
+    addKey();
+    const unapprovedId = addModel('unapproved-paid-or-unknown', 1);
+    const approvedId = addModel('operator-verified-free', 900);
+    getDb().prepare('UPDATE models SET free_routing_approved = 1 WHERE id = ?').run(approvedId);
+    const fastChain = resolveRoutingChain('auto:fast').chain;
+    const reliableChain = resolveRoutingChain('auto:reliable').chain;
+    const route = (chain: typeof fastChain, strategy: 'fastest' | 'reliable', preferredModelDbId?: number) => routeRequest(
+      1000, undefined, preferredModelDbId, false, false, undefined,
+      chain, false, undefined, 0, undefined, strategy,
+    );
+    expect(route(fastChain, 'fastest').modelDbId).toBe(approvedId);
+    expect(route(fastChain, 'fastest', unapprovedId).modelDbId).toBe(approvedId);
+    expect(route(reliableChain, 'reliable').modelDbId).toBe(approvedId);
+    expect(route(reliableChain, 'reliable', unapprovedId).modelDbId).toBe(approvedId);
+  });
+
+  it('fails closed for AutoFast and AutoReliable when no model is explicitly approved', () => {
+    addKey();
+    addModel('unapproved-paid-or-unknown', 1);
+
+    for (const strategy of ['fastest', 'reliable'] as const) {
+      const chain = resolveRoutingChain(strategy === 'fastest' ? 'auto:fast' : 'auto:reliable').chain;
+      expect(() => routeRequest(
+        1000, undefined, undefined, false, false, undefined,
+        chain, false, undefined, 0, undefined, strategy,
+      )).toThrow();
+    }
+  });
+
+  it('falls through to the next approved free model when the first candidate is unavailable', () => {
+    addKey();
+    const firstFreeId = addModel('approved-free-first', 1);
+    const secondFreeId = addModel('approved-free-fallback', 2);
+    const unapprovedId = addModel('unapproved-paid-or-unknown', 0);
+    getDb().prepare('UPDATE models SET free_routing_approved = 1 WHERE id IN (?, ?)').run(firstFreeId, secondFreeId);
+
+    const fastChain = resolveRoutingChain('auto:fast').chain;
+    const route = (skip?: Set<number>) => {
+      const selected = routeRequest(
+        1000, undefined, undefined, false, false, skip,
+        fastChain, false, undefined, 0, undefined, 'fastest',
+      );
+      try {
+        return selected.modelDbId;
+      } finally {
+        // routeRequest reserves an in-flight key lease; this unit test does not
+        // dispatch an upstream request, so release it before selecting again.
+        selected.release?.();
+      }
+    };
+
+    // The global fast ranking may choose either approved candidate first;
+    // assert failover relative to the actual winner, not a fixed sort order.
+    expect(fastChain.some(row => row.model_db_id === unapprovedId)).toBe(true);
+    const first = route();
+    expect([firstFreeId, secondFreeId]).toContain(first);
+    // Simulate the first candidate being exhausted/unavailable for this request.
+    // The router must advance to the other approved free model, never the unapproved one.
+    const second = route(new Set([first]));
+    expect([firstFreeId, secondFreeId]).toContain(second);
+    expect(second).not.toBe(first);
+    expect(() => route(new Set([first, second]))).toThrow();
+  });
+
   it('stores and clears a preset through the profiles API', async () => {
     const chain = (await request('POST', '/api/profiles', { name: 'ingest', empty: true })).body;
 

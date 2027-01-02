@@ -3,6 +3,10 @@ import { describe, expect, it } from 'vitest';
 import { runMigrations } from '../../../db/migrate/runner.js';
 import { up as runLegacyBaseline } from '../../../db/migrations/20260101_000000_legacy_baseline.js';
 import {
+  up as freeRoutingApprovalUp,
+  down as freeRoutingApprovalDown,
+} from '../../../db/migrations/20261226_000001_free_routing_approval.js';
+import {
   up as endpointIdentityUp,
   down as endpointIdentityDown,
 } from '../../../db/migrations/20260729_000001_custom_model_endpoint_identity.js';
@@ -173,10 +177,13 @@ describe('custom model endpoint identity migration', () => {
         (db.prepare('SELECT MAX(id) AS m FROM models').get() as { m: number }).m,
       );
 
-      // Exercise the rebuild itself, with no other migration able to nudge the
-      // counter back up.
+      // Exercise the rebuild itself in migration LIFO order. The later
+      // free-routing migration owns its column, so remove and restore it around
+      // this older migration's table rebuild.
+      freeRoutingApprovalDown(db);
       endpointIdentityDown(db);
       endpointIdentityUp(db);
+      freeRoutingApprovalUp(db);
 
       expect((db.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'models'")
         .get() as { seq: number }).seq).toBe(seqBefore);
@@ -200,11 +207,16 @@ describe('custom model endpoint identity migration', () => {
         "SELECT sql FROM sqlite_master WHERE name = 'models'",
       ).get() as { sql: string };
 
+      // endpoint-identity predates free-routing approval. Respect migration
+      // LIFO order: remove the later-added column before rebuilding models,
+      // then restore it after endpoint identity has been reapplied.
+      freeRoutingApprovalDown(db);
       endpointIdentityDown(db);
       expect(db.prepare('PRAGMA table_info(models)').all()
         .some((c: any) => c.name === 'endpoint_scope')).toBe(false);
 
       endpointIdentityUp(db);
+      freeRoutingApprovalUp(db);
       expect(db.prepare('SELECT * FROM models ORDER BY id').all()).toEqual(afterFirstUp);
       expect((db.prepare("SELECT sql FROM sqlite_master WHERE name = 'models'").get() as { sql: string }).sql)
         .toBe(schemaAfterFirstUp.sql);
